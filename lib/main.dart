@@ -110,8 +110,13 @@ Future<void> saveBoundaryToGallery(
     BuildContext context, GlobalKey key, String prefix) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
-    final boundary =
-        key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+    final ctx = key.currentContext;
+    if (ctx == null) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('التصميم مش ظاهر حاليًا، اطلع لفوق وجرّب تاني')));
+      return;
+    }
+    final boundary = ctx.findRenderObject() as RenderRepaintBoundary;
     final ratio = 1800 / boundary.size.width;
     final ui.Image image = await boundary.toImage(pixelRatio: ratio);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -605,97 +610,101 @@ class _IdCardScreenState extends State<IdCardScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('بطاقة شخصية افتراضية')),
-      body: ListView(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        children: [
-          _card(),
-          const SizedBox(height: 12),
-          sectionTitle('عنوان البطاقة'),
-          buildField(_title, 'عنوان البطاقة (سيبه فاضي لو مش عايزه)',
-              onChanged: (_) => _changed()),
-          sectionTitle('الصورة الشخصية'),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('إظهار مكان الصورة'),
-            value: _showPhoto,
-            onChanged: (v) {
-              _showPhoto = v;
-              _changed();
-            },
-          ),
-          if (_showPhoto) ...[
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _card(),
+            const SizedBox(height: 12),
+            sectionTitle('عنوان البطاقة'),
+            buildField(_title, 'عنوان البطاقة (سيبه فاضي لو مش عايزه)',
+                onChanged: (_) => _changed()),
+            sectionTitle('الصورة الشخصية'),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('الصورة على اليمين'),
-              value: _photoOnRight,
+              title: const Text('إظهار مكان الصورة'),
+              value: _showPhoto,
               onChanged: (v) {
-                _photoOnRight = v;
+                _showPhoto = v;
                 _changed();
               },
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pickPhoto,
-                    icon: const Icon(Icons.add_a_photo),
-                    label: const Text('اختيار الصورة'),
+            if (_showPhoto) ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('الصورة على اليمين'),
+                value: _photoOnRight,
+                onChanged: (v) {
+                  _photoOnRight = v;
+                  _changed();
+                },
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickPhoto,
+                      icon: const Icon(Icons.add_a_photo),
+                      label: const Text('اختيار الصورة'),
+                    ),
                   ),
-                ),
-                if (_photoPath != null) ...[
-                  const SizedBox(width: 10),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      _photoPath = null;
-                      _changed();
-                    },
-                    icon: const Icon(Icons.close),
-                    label: const Text('إزالة'),
-                  ),
+                  if (_photoPath != null) ...[
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        _photoPath = null;
+                        _changed();
+                      },
+                      icon: const Icon(Icons.close),
+                      label: const Text('إزالة'),
+                    ),
+                  ],
                 ],
-              ],
+              ),
+            ],
+            sectionTitle('الألوان'),
+            ColorRow(
+              title: 'لون البطاقة',
+              selected: _main,
+              onPick: (c) {
+                _main = c;
+                _changed();
+              },
             ),
+            ColorRow(
+              title: 'لون الشريط السفلي',
+              selected: _stripColor,
+              onPick: (c) {
+                _stripColor = c;
+                _changed();
+              },
+            ),
+            sectionTitle('خانات البطاقة'),
+            FieldsEditor(
+              items: _fields,
+              addText: 'إضافة خانة',
+              onChanged: _changed,
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () => saveBoundaryToGallery(context, _key, 'id_card'),
+              icon: const Icon(Icons.save_alt),
+              label: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child:
+                    Text('حفظ البطاقة كصورة', style: TextStyle(fontSize: 16)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: _reset,
+              icon: const Icon(Icons.restart_alt),
+              label: const Text('إرجاع التصميم الأصلي'),
+            ),
+            const SizedBox(height: 24),
           ],
-          sectionTitle('الألوان'),
-          ColorRow(
-            title: 'لون البطاقة',
-            selected: _main,
-            onPick: (c) {
-              _main = c;
-              _changed();
-            },
-          ),
-          ColorRow(
-            title: 'لون الشريط السفلي',
-            selected: _stripColor,
-            onPick: (c) {
-              _stripColor = c;
-              _changed();
-            },
-          ),
-          sectionTitle('خانات البطاقة'),
-          FieldsEditor(
-            items: _fields,
-            addText: 'إضافة خانة',
-            onChanged: _changed,
-          ),
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: () => saveBoundaryToGallery(context, _key, 'id_card'),
-            icon: const Icon(Icons.save_alt),
-            label: const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('حفظ البطاقة كصورة', style: TextStyle(fontSize: 16)),
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextButton.icon(
-            onPressed: _reset,
-            icon: const Icon(Icons.restart_alt),
-            label: const Text('إرجاع التصميم الأصلي'),
-          ),
-          const SizedBox(height: 24),
-        ],
+        ),
       ),
     );
   }
@@ -918,60 +927,64 @@ class _CertificateScreenState extends State<CertificateScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('شهادة تقدير')),
-      body: ListView(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        children: [
-          _certificate(),
-          const SizedBox(height: 12),
-          sectionTitle('النصوص الأساسية'),
-          buildField(_title, 'عنوان الشهادة', onChanged: (_) => _changed()),
-          buildField(_intro, 'سطر المقدمة', onChanged: (_) => _changed()),
-          buildField(_name, 'اسم المُكرَّم', onChanged: (_) => _changed()),
-          buildField(_body, 'نص التقدير (سبب التكريم)',
-              maxLines: 3, onChanged: (_) => _changed()),
-          sectionTitle('الشكل'),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('إظهار أيقونة الشهادة'),
-            value: _showIcon,
-            onChanged: (v) {
-              _showIcon = v;
-              _changed();
-            },
-          ),
-          const SizedBox(height: 6),
-          ColorRow(
-            title: 'لون الشهادة',
-            selected: _color,
-            onPick: (c) {
-              _color = c;
-              _changed();
-            },
-          ),
-          sectionTitle('الخانات اللي تحت (التاريخ والتوقيع وغيرها)'),
-          FieldsEditor(
-            items: _extras,
-            addText: 'إضافة خانة',
-            onChanged: _changed,
-          ),
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: () =>
-                saveBoundaryToGallery(context, _key, 'certificate'),
-            icon: const Icon(Icons.save_alt),
-            label: const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('حفظ الشهادة كصورة', style: TextStyle(fontSize: 16)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _certificate(),
+            const SizedBox(height: 12),
+            sectionTitle('النصوص الأساسية'),
+            buildField(_title, 'عنوان الشهادة', onChanged: (_) => _changed()),
+            buildField(_intro, 'سطر المقدمة', onChanged: (_) => _changed()),
+            buildField(_name, 'اسم المُكرَّم', onChanged: (_) => _changed()),
+            buildField(_body, 'نص التقدير (سبب التكريم)',
+                maxLines: 3, onChanged: (_) => _changed()),
+            sectionTitle('الشكل'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('إظهار أيقونة الشهادة'),
+              value: _showIcon,
+              onChanged: (v) {
+                _showIcon = v;
+                _changed();
+              },
             ),
-          ),
-          const SizedBox(height: 10),
-          TextButton.icon(
-            onPressed: _reset,
-            icon: const Icon(Icons.restart_alt),
-            label: const Text('إرجاع التصميم الأصلي'),
-          ),
-          const SizedBox(height: 24),
-        ],
+            const SizedBox(height: 6),
+            ColorRow(
+              title: 'لون الشهادة',
+              selected: _color,
+              onPick: (c) {
+                _color = c;
+                _changed();
+              },
+            ),
+            sectionTitle('الخانات اللي تحت (التاريخ والتوقيع وغيرها)'),
+            FieldsEditor(
+              items: _extras,
+              addText: 'إضافة خانة',
+              onChanged: _changed,
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () =>
+                  saveBoundaryToGallery(context, _key, 'certificate'),
+              icon: const Icon(Icons.save_alt),
+              label: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child:
+                    Text('حفظ الشهادة كصورة', style: TextStyle(fontSize: 16)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: _reset,
+              icon: const Icon(Icons.restart_alt),
+              label: const Text('إرجاع التصميم الأصلي'),
+            ),
+            const SizedBox(height: 24),
+          ],
+        ),
       ),
     );
   }
@@ -1025,7 +1038,8 @@ class StampView extends StatelessWidget {
         : BorderRadius.circular(shape == 1 ? base * 0.06 : 999);
     final boxShape = shape == 0 ? BoxShape.circle : BoxShape.rectangle;
 
-    final hPad = shape == 0 ? base * 0.17 : (shape == 1 ? base * 0.1 : base * 0.22);
+    final hPad =
+        shape == 0 ? base * 0.17 : (shape == 1 ? base * 0.1 : base * 0.22);
     final vPad = shape == 0 ? base * 0.17 : base * 0.06;
 
     Widget line(String t, double fs, FontWeight w) => Padding(
@@ -1225,8 +1239,13 @@ class _StampScreenState extends State<StampScreen> {
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final boundary =
-          _key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+      final ctx = _key.currentContext;
+      if (ctx == null) {
+        messenger.showSnackBar(const SnackBar(
+            content: Text('الصورة مش ظاهرة حاليًا، اطلع لفوق وجرّب تاني')));
+        return;
+      }
+      final boundary = ctx.findRenderObject() as RenderRepaintBoundary;
       final ratio = (_imgW / boundary.size.width).clamp(1.0, 5.0).toDouble();
       final ui.Image image = await boundary.toImage(pixelRatio: ratio);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -1364,129 +1383,134 @@ class _StampScreenState extends State<StampScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('ختم / علامة مائية')),
-      body: ListView(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        children: [
-          if (!hasImage)
-            Container(
-              height: 200,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Colors.black12,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Text('اختار صورة عشان تضيف عليها الختم',
-                  style: TextStyle(fontSize: 16)),
-            )
-          else
-            _preview(),
-          const SizedBox(height: 14),
-          OutlinedButton.icon(
-            onPressed: _pickImage,
-            icon: const Icon(Icons.photo_library),
-            label: Text(hasImage ? 'تغيير الصورة' : 'اختيار صورة من المعرض'),
-          ),
-          if (hasImage && !_added) ...[
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: () {
-                _added = true;
-                _changed();
-              },
-              icon: const Icon(Icons.verified),
-              label: const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('إضافة الختم', style: TextStyle(fontSize: 16)),
-              ),
-            ),
-          ],
-          if (hasImage && _added) ...[
-            const SizedBox(height: 8),
-            Text(
-              _tile
-                  ? 'الختم متكرر على كامل الصورة كعلامة مائية.'
-                  : 'اسحب الختم بإصبعك لتحريكه، وبإصبعين تكبّره وتدوّره.',
-              style: const TextStyle(color: Colors.black54),
-            ),
-            sectionTitle('نص الختم'),
-            buildField(_top, 'السطر العلوي (اختياري)',
-                onChanged: (_) => _changed()),
-            buildField(_main, 'النص الرئيسي', onChanged: (_) => _changed()),
-            buildField(_bottom, 'السطر السفلي (اختياري)',
-                onChanged: (_) => _changed()),
-            sectionTitle('شكل الختم'),
-            Wrap(
-              spacing: 10,
-              children: [
-                _shapeChip('دائرة', 0),
-                _shapeChip('مستطيل', 1),
-                _shapeChip('كبسولة', 2),
-              ],
-            ),
-            const SizedBox(height: 8),
-            ColorRow(
-              title: 'لون الختم',
-              selected: _color,
-              onPick: (c) {
-                _color = c;
-                _changed();
-              },
-            ),
-            _slider('الحجم', _size, 0.1, 0.9, (v) => setState(() => _size = v)),
-            _slider('سمك الإطار', _border, 1, 10,
-                (v) => setState(() => _border = v)),
-            _slider('الشفافية', _opacity, 0.15, 1,
-                (v) => setState(() => _opacity = v)),
-            _slider(
-              'الدوران',
-              _rotation * 180 / math.pi,
-              -180,
-              180,
-              (v) => setState(() => _rotation = v * math.pi / 180),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('تكرار الختم على كامل الصورة (علامة مائية)'),
-              value: _tile,
-              onChanged: (v) {
-                _tile = v;
-                _changed();
-              },
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _save,
-              icon: const Icon(Icons.save_alt),
-              label: const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text('حفظ الصورة بالختم', style: TextStyle(fontSize: 16)),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: () {
-                      _added = false;
-                      _changed();
-                    },
-                    icon: const Icon(Icons.close),
-                    label: const Text('إزالة الختم'),
-                  ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!hasImage)
+              Container(
+                height: 200,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.black12,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: _resetStamp,
-                    icon: const Icon(Icons.restart_alt),
-                    label: const Text('التصميم الأصلي'),
-                  ),
-                ),
-              ],
+                child: const Text('اختار صورة عشان تضيف عليها الختم',
+                    style: TextStyle(fontSize: 16)),
+              )
+            else
+              _preview(),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: _pickImage,
+              icon: const Icon(Icons.photo_library),
+              label: Text(hasImage ? 'تغيير الصورة' : 'اختيار صورة من المعرض'),
             ),
+            if (hasImage && !_added) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: () {
+                  _added = true;
+                  _changed();
+                },
+                icon: const Icon(Icons.verified),
+                label: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('إضافة الختم', style: TextStyle(fontSize: 16)),
+                ),
+              ),
+            ],
+            if (hasImage && _added) ...[
+              const SizedBox(height: 8),
+              Text(
+                _tile
+                    ? 'الختم متكرر على كامل الصورة كعلامة مائية.'
+                    : 'اسحب الختم بإصبعك لتحريكه، وبإصبعين تكبّره وتدوّره.',
+                style: const TextStyle(color: Colors.black54),
+              ),
+              sectionTitle('نص الختم'),
+              buildField(_top, 'السطر العلوي (اختياري)',
+                  onChanged: (_) => _changed()),
+              buildField(_main, 'النص الرئيسي', onChanged: (_) => _changed()),
+              buildField(_bottom, 'السطر السفلي (اختياري)',
+                  onChanged: (_) => _changed()),
+              sectionTitle('شكل الختم'),
+              Wrap(
+                spacing: 10,
+                children: [
+                  _shapeChip('دائرة', 0),
+                  _shapeChip('مستطيل', 1),
+                  _shapeChip('كبسولة', 2),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ColorRow(
+                title: 'لون الختم',
+                selected: _color,
+                onPick: (c) {
+                  _color = c;
+                  _changed();
+                },
+              ),
+              _slider(
+                  'الحجم', _size, 0.1, 0.9, (v) => setState(() => _size = v)),
+              _slider('سمك الإطار', _border, 1, 10,
+                  (v) => setState(() => _border = v)),
+              _slider('الشفافية', _opacity, 0.15, 1,
+                  (v) => setState(() => _opacity = v)),
+              _slider(
+                'الدوران',
+                _rotation * 180 / math.pi,
+                -180,
+                180,
+                (v) => setState(() => _rotation = v * math.pi / 180),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('تكرار الختم على كامل الصورة (علامة مائية)'),
+                value: _tile,
+                onChanged: (v) {
+                  _tile = v;
+                  _changed();
+                },
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _save,
+                icon: const Icon(Icons.save_alt),
+                label: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('حفظ الصورة بالختم',
+                      style: TextStyle(fontSize: 16)),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextButton.icon(
+                      onPressed: () {
+                        _added = false;
+                        _changed();
+                      },
+                      icon: const Icon(Icons.close),
+                      label: const Text('إزالة الختم'),
+                    ),
+                  ),
+                  Expanded(
+                    child: TextButton.icon(
+                      onPressed: _resetStamp,
+                      icon: const Icon(Icons.restart_alt),
+                      label: const Text('التصميم الأصلي'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 24),
           ],
-          const SizedBox(height: 24),
-        ],
+        ),
       ),
     );
   }
