@@ -88,6 +88,19 @@ Future<void> clearConfig(String key) async {
   await p.remove(key);
 }
 
+/// يفتح المعرض ويرجّع مسار الصورة المختارة (أو null)
+Future<String?> pickImagePath() async {
+  final x = await ImagePicker()
+      .pickImage(source: ImageSource.gallery, imageQuality: 92);
+  return x?.path;
+}
+
+/// يرجّع المسار لو الملف لسه موجود
+String? existingPath(dynamic p) {
+  if (p is String && p.isNotEmpty && File(p).existsSync()) return p;
+  return null;
+}
+
 Future<bool> confirmDialog(BuildContext context, String text) async {
   final r = await showDialog<bool>(
     context: context,
@@ -205,6 +218,66 @@ class ColorRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// أزرار التحكم في الخلفية (اختيار / إزالة / وضوح)
+class BgControls extends StatelessWidget {
+  final String? path;
+  final double opacity;
+  final VoidCallback onPick;
+  final VoidCallback onRemove;
+  final ValueChanged<double> onOpacity;
+  final VoidCallback onOpacityEnd;
+
+  const BgControls({
+    super.key,
+    required this.path,
+    required this.opacity,
+    required this.onPick,
+    required this.onRemove,
+    required this.onOpacity,
+    required this.onOpacityEnd,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onPick,
+                icon: const Icon(Icons.wallpaper),
+                label: Text(path == null ? 'اختيار خلفية' : 'تغيير الخلفية'),
+              ),
+            ),
+            if (path != null) ...[
+              const SizedBox(width: 10),
+              OutlinedButton.icon(
+                onPressed: onRemove,
+                icon: const Icon(Icons.close),
+                label: const Text('إزالة'),
+              ),
+            ],
+          ],
+        ),
+        if (path != null) ...[
+          const SizedBox(height: 10),
+          const Text('وضوح الخلفية',
+              style: TextStyle(fontWeight: FontWeight.w600)),
+          Slider(
+            value: opacity.clamp(0.1, 1.0).toDouble(),
+            min: 0.1,
+            max: 1.0,
+            onChanged: onOpacity,
+            onChangeEnd: (_) => onOpacityEnd(),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -382,8 +455,7 @@ class IdCardScreen extends StatefulWidget {
 }
 
 class _IdCardScreenState extends State<IdCardScreen> {
-  static const _prefKey = 'id_card_v1';
-  static const _stripText = 'بطاقة افتراضية - غير رسمية';
+  static const _prefKey = 'id_card_v2';
 
   final _key = GlobalKey();
   final _title = TextEditingController(text: 'بطاقة تعريف شخصية');
@@ -392,7 +464,8 @@ class _IdCardScreenState extends State<IdCardScreen> {
   bool _showPhoto = true;
   bool _photoOnRight = false;
   Color _main = kSwatches[0];
-  Color _stripColor = const Color(0xFFB71C1C);
+  String? _bgPath;
+  double _bgOpacity = 0.6;
 
   static List<FieldItem> _defaultFields() => [
         FieldItem(label: 'الاسم'),
@@ -423,9 +496,9 @@ class _IdCardScreenState extends State<IdCardScreen> {
       _showPhoto = (j['showPhoto'] ?? true) as bool;
       _photoOnRight = (j['photoRight'] ?? false) as bool;
       _main = Color((j['main'] as int?) ?? kSwatches[0].toARGB32());
-      _stripColor = Color((j['strip'] as int?) ?? 0xFFB71C1C);
-      final ph = j['photo'] as String?;
-      _photoPath = (ph != null && File(ph).existsSync()) ? ph : null;
+      _photoPath = existingPath(j['photo']);
+      _bgPath = existingPath(j['bg']);
+      _bgOpacity = ((j['bgOp'] ?? 0.6) as num).toDouble();
       final list = (j['fields'] as List?)
           ?.map((e) => FieldItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
@@ -440,7 +513,8 @@ class _IdCardScreenState extends State<IdCardScreen> {
       'photoRight': _photoOnRight,
       'photo': _photoPath,
       'main': _main.toARGB32(),
-      'strip': _stripColor.toARGB32(),
+      'bg': _bgPath,
+      'bgOp': _bgOpacity,
       'fields': _fields.map((f) => f.toJson()).toList(),
     });
   }
@@ -451,10 +525,17 @@ class _IdCardScreenState extends State<IdCardScreen> {
   }
 
   Future<void> _pickPhoto() async {
-    final x = await ImagePicker()
-        .pickImage(source: ImageSource.gallery, imageQuality: 90);
-    if (x != null) {
-      _photoPath = x.path;
+    final p = await pickImagePath();
+    if (p != null) {
+      _photoPath = p;
+      _changed();
+    }
+  }
+
+  Future<void> _pickBg() async {
+    final p = await pickImagePath();
+    if (p != null) {
+      _bgPath = p;
       _changed();
     }
   }
@@ -471,7 +552,8 @@ class _IdCardScreenState extends State<IdCardScreen> {
       _showPhoto = true;
       _photoOnRight = false;
       _main = kSwatches[0];
-      _stripColor = const Color(0xFFB71C1C);
+      _bgPath = null;
+      _bgOpacity = 0.6;
     });
   }
 
@@ -490,8 +572,8 @@ class _IdCardScreenState extends State<IdCardScreen> {
               child: Text('$label:',
                   style: const TextStyle(
                       fontSize: 12.5,
-                      color: Color(0xFF5A6B7B),
-                      fontWeight: FontWeight.w600)),
+                      color: Color(0xFF3F4F5E),
+                      fontWeight: FontWeight.w700)),
             ),
           Expanded(
             child: Text(value,
@@ -548,56 +630,66 @@ class _IdCardScreenState extends State<IdCardScreen> {
           width: 420,
           child: Container(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [bg1, bg2],
-                begin: Alignment.topRight,
-                end: Alignment.bottomLeft,
-              ),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: _main, width: 3),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(13),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 265),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _title.text.trim().isEmpty
-                        ? const SizedBox(height: 8)
-                        : Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            alignment: Alignment.center,
-                            color: _main,
-                            child: Text(_title.text.trim(),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold)),
-                          ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: rowChildren,
+              child: Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [bg1, bg2],
+                          begin: Alignment.topRight,
+                          end: Alignment.bottomLeft,
+                        ),
                       ),
                     ),
-                    Container(
-                      width: double.infinity,
-                      height: 24,
-                      alignment: Alignment.center,
-                      color: _stripColor,
-                      child: const Text(_stripText,
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.bold)),
+                  ),
+                  if (_bgPath != null)
+                    Positioned.fill(
+                      child: Opacity(
+                        opacity: _bgOpacity,
+                        child: Image.file(File(_bgPath!), fit: BoxFit.cover),
+                      ),
                     ),
-                  ],
-                ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 265),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _title.text.trim().isEmpty
+                              ? const SizedBox(height: 8)
+                              : Container(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 10),
+                                  alignment: Alignment.center,
+                                  color: _main,
+                                  child: Text(_title.text.trim(),
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold)),
+                                ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: rowChildren,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -663,7 +755,7 @@ class _IdCardScreenState extends State<IdCardScreen> {
                 ],
               ),
             ],
-            sectionTitle('الألوان'),
+            sectionTitle('اللون'),
             ColorRow(
               title: 'لون البطاقة',
               selected: _main,
@@ -672,13 +764,17 @@ class _IdCardScreenState extends State<IdCardScreen> {
                 _changed();
               },
             ),
-            ColorRow(
-              title: 'لون الشريط السفلي',
-              selected: _stripColor,
-              onPick: (c) {
-                _stripColor = c;
+            sectionTitle('خلفية البطاقة'),
+            BgControls(
+              path: _bgPath,
+              opacity: _bgOpacity,
+              onPick: _pickBg,
+              onRemove: () {
+                _bgPath = null;
                 _changed();
               },
+              onOpacity: (v) => setState(() => _bgOpacity = v),
+              onOpacityEnd: _persist,
             ),
             sectionTitle('خانات البطاقة'),
             FieldsEditor(
@@ -721,7 +817,7 @@ class CertificateScreen extends StatefulWidget {
 }
 
 class _CertificateScreenState extends State<CertificateScreen> {
-  static const _prefKey = 'certificate_v1';
+  static const _prefKey = 'certificate_v2';
   static const _defaultBody = 'وذلك تقديرًا لجهوده المتميزة وعطائه المستمر';
 
   final _key = GlobalKey();
@@ -731,7 +827,15 @@ class _CertificateScreenState extends State<CertificateScreen> {
   final _body = TextEditingController(text: _defaultBody);
   List<FieldItem> _extras = _defaultExtras();
   Color _color = const Color(0xFFB8860B);
-  bool _showIcon = true;
+
+  // 0 = أيقونة الشهادة، 1 = مكان صورة، 2 = بدون
+  int _topMode = 1;
+  String? _imgPath;
+  bool _imgCircle = true;
+  double _imgSize = 100;
+
+  String? _bgPath;
+  double _bgOpacity = 0.5;
 
   static List<FieldItem> _defaultExtras() {
     final n = DateTime.now();
@@ -763,8 +867,13 @@ class _CertificateScreenState extends State<CertificateScreen> {
       _intro.text = (j['intro'] ?? _intro.text) as String;
       _name.text = (j['name'] ?? '') as String;
       _body.text = (j['body'] ?? _body.text) as String;
-      _showIcon = (j['showIcon'] ?? true) as bool;
       _color = Color((j['color'] as int?) ?? 0xFFB8860B);
+      _topMode = (j['topMode'] ?? 1) as int;
+      _imgPath = existingPath(j['img']);
+      _imgCircle = (j['imgCircle'] ?? true) as bool;
+      _imgSize = ((j['imgSize'] ?? 100) as num).toDouble();
+      _bgPath = existingPath(j['bg']);
+      _bgOpacity = ((j['bgOp'] ?? 0.5) as num).toDouble();
       final list = (j['extras'] as List?)
           ?.map((e) => FieldItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
@@ -778,8 +887,13 @@ class _CertificateScreenState extends State<CertificateScreen> {
       'intro': _intro.text,
       'name': _name.text,
       'body': _body.text,
-      'showIcon': _showIcon,
       'color': _color.toARGB32(),
+      'topMode': _topMode,
+      'img': _imgPath,
+      'imgCircle': _imgCircle,
+      'imgSize': _imgSize,
+      'bg': _bgPath,
+      'bgOp': _bgOpacity,
       'extras': _extras.map((f) => f.toJson()).toList(),
     });
   }
@@ -787,6 +901,22 @@ class _CertificateScreenState extends State<CertificateScreen> {
   void _changed() {
     setState(() {});
     _persist();
+  }
+
+  Future<void> _pickImg() async {
+    final p = await pickImagePath();
+    if (p != null) {
+      _imgPath = p;
+      _changed();
+    }
+  }
+
+  Future<void> _pickBg() async {
+    final p = await pickImagePath();
+    if (p != null) {
+      _bgPath = p;
+      _changed();
+    }
   }
 
   Future<void> _reset() async {
@@ -801,8 +931,38 @@ class _CertificateScreenState extends State<CertificateScreen> {
       _body.text = _defaultBody;
       _extras = _defaultExtras();
       _color = const Color(0xFFB8860B);
-      _showIcon = true;
+      _topMode = 1;
+      _imgPath = null;
+      _imgCircle = true;
+      _imgSize = 100;
+      _bgPath = null;
+      _bgOpacity = 0.5;
     });
+  }
+
+  /// مكان الصورة في الشهادة (فاضي لحد ما تضيف صورة)
+  Widget _slot(Color c) {
+    final Widget content = _imgPath == null
+        ? Center(
+            child: Icon(Icons.add_photo_alternate_outlined,
+                size: _imgSize * 0.45, color: c),
+          )
+        : Image.file(File(_imgPath!),
+            width: _imgSize, height: _imgSize, fit: BoxFit.cover);
+
+    return Container(
+      width: _imgSize,
+      height: _imgSize,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.7),
+        shape: _imgCircle ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: _imgCircle ? null : BorderRadius.circular(12),
+        border: Border.all(color: c, width: 3),
+      ),
+      child: _imgCircle
+          ? ClipOval(child: content)
+          : ClipRRect(borderRadius: BorderRadius.circular(9), child: content),
+    );
   }
 
   Widget _certificate() {
@@ -817,109 +977,144 @@ class _CertificateScreenState extends State<CertificateScreen> {
       child: FittedBox(
         child: SizedBox(
           width: 620,
-          child: Container(
-            padding: const EdgeInsets.all(10),
-            color: paper,
-            child: Container(
-              decoration: BoxDecoration(border: Border.all(color: c, width: 5)),
-              padding: const EdgeInsets.all(6),
-              child: Container(
-                decoration:
-                    BoxDecoration(border: Border.all(color: c, width: 1.5)),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 30, vertical: 18),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 360),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              Positioned.fill(child: ColoredBox(color: paper)),
+              if (_bgPath != null)
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: _bgOpacity,
+                    child: Image.file(File(_bgPath!), fit: BoxFit.cover),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.all(10),
+                child: Container(
+                  decoration:
+                      BoxDecoration(border: Border.all(color: c, width: 5)),
+                  padding: const EdgeInsets.all(6),
+                  child: Container(
+                    decoration:
+                        BoxDecoration(border: Border.all(color: c, width: 1.5)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 30, vertical: 18),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 360),
+                      child: Column(
                         mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          if (_showIcon)
-                            Icon(Icons.workspace_premium, size: 56, color: c),
-                          if (_title.text.trim().isNotEmpty)
-                            Text(_title.text.trim(),
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                    fontSize: 38,
-                                    fontWeight: FontWeight.bold,
-                                    color: dark)),
-                          const SizedBox(height: 10),
-                          if (_intro.text.trim().isNotEmpty)
-                            Text(_intro.text.trim(),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                    fontSize: 18, color: Color(0xFF444444))),
-                          const SizedBox(height: 8),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.only(bottom: 4),
-                            decoration: BoxDecoration(
-                              border: Border(
-                                  bottom: BorderSide(color: c, width: 1.5)),
-                            ),
-                            child: Text(name.isEmpty ? '................' : name,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.bold,
-                                    color: dark)),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_topMode == 0)
+                                Icon(Icons.workspace_premium,
+                                    size: 56, color: c),
+                              if (_topMode == 1)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: _slot(c),
+                                ),
+                              if (_title.text.trim().isNotEmpty)
+                                Text(_title.text.trim(),
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                        fontSize: 38,
+                                        fontWeight: FontWeight.bold,
+                                        color: dark)),
+                              const SizedBox(height: 10),
+                              if (_intro.text.trim().isNotEmpty)
+                                Text(_intro.text.trim(),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                        fontSize: 18,
+                                        color: Color(0xFF444444))),
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.only(bottom: 4),
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                      bottom: BorderSide(color: c, width: 1.5)),
+                                ),
+                                child: Text(
+                                    name.isEmpty ? '................' : name,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        fontSize: 30,
+                                        fontWeight: FontWeight.bold,
+                                        color: dark)),
+                              ),
+                            ],
                           ),
+                          body.isEmpty
+                              ? const SizedBox(height: 20)
+                              : Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  child: Text(body,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                          fontSize: 19,
+                                          height: 1.6,
+                                          color: Color(0xFF333333))),
+                                ),
+                          _extras.isEmpty
+                              ? const SizedBox.shrink()
+                              : SizedBox(
+                                  width: double.infinity,
+                                  child: Wrap(
+                                    alignment: WrapAlignment.spaceEvenly,
+                                    runSpacing: 12,
+                                    spacing: 24,
+                                    children: [
+                                      for (final f in _extras)
+                                        Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (f.label.text.trim().isNotEmpty)
+                                              Text(f.label.text.trim(),
+                                                  style: const TextStyle(
+                                                      fontSize: 13,
+                                                      color:
+                                                          Color(0xFF777777))),
+                                            Text(
+                                                f.value.text.trim().isEmpty
+                                                    ? '................'
+                                                    : f.value.text.trim(),
+                                                style: const TextStyle(
+                                                    fontSize: 16,
+                                                    fontWeight:
+                                                        FontWeight.bold)),
+                                          ],
+                                        ),
+                                    ],
+                                  ),
+                                ),
                         ],
                       ),
-                      body.isEmpty
-                          ? const SizedBox(height: 20)
-                          : Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              child: Text(body,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                      fontSize: 19,
-                                      height: 1.6,
-                                      color: Color(0xFF333333))),
-                            ),
-                      _extras.isEmpty
-                          ? const SizedBox.shrink()
-                          : SizedBox(
-                              width: double.infinity,
-                              child: Wrap(
-                                alignment: WrapAlignment.spaceEvenly,
-                                runSpacing: 12,
-                                spacing: 24,
-                                children: [
-                                  for (final f in _extras)
-                                    Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (f.label.text.trim().isNotEmpty)
-                                          Text(f.label.text.trim(),
-                                              style: const TextStyle(
-                                                  fontSize: 13,
-                                                  color: Color(0xFF777777))),
-                                        Text(
-                                            f.value.text.trim().isEmpty
-                                                ? '................'
-                                                : f.value.text.trim(),
-                                            style: const TextStyle(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.bold)),
-                                      ],
-                                    ),
-                                ],
-                              ),
-                            ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _modeChip(String label, int value) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: _topMode == value,
+      onSelected: (_) {
+        _topMode = value;
+        _changed();
+      },
     );
   }
 
@@ -940,17 +1135,7 @@ class _CertificateScreenState extends State<CertificateScreen> {
             buildField(_name, 'اسم المُكرَّم', onChanged: (_) => _changed()),
             buildField(_body, 'نص التقدير (سبب التكريم)',
                 maxLines: 3, onChanged: (_) => _changed()),
-            sectionTitle('الشكل'),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('إظهار أيقونة الشهادة'),
-              value: _showIcon,
-              onChanged: (v) {
-                _showIcon = v;
-                _changed();
-              },
-            ),
-            const SizedBox(height: 6),
+            sectionTitle('اللون'),
             ColorRow(
               title: 'لون الشهادة',
               selected: _color,
@@ -958,6 +1143,85 @@ class _CertificateScreenState extends State<CertificateScreen> {
                 _color = c;
                 _changed();
               },
+            ),
+            sectionTitle('الجزء العلوي في الشهادة'),
+            Wrap(
+              spacing: 10,
+              children: [
+                _modeChip('مكان صورة', 1),
+                _modeChip('أيقونة الشهادة', 0),
+                _modeChip('بدون', 2),
+              ],
+            ),
+            if (_topMode == 1) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickImg,
+                      icon: const Icon(Icons.add_photo_alternate),
+                      label: Text(
+                          _imgPath == null ? 'إضافة صورة' : 'تغيير الصورة'),
+                    ),
+                  ),
+                  if (_imgPath != null) ...[
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        _imgPath = null;
+                        _changed();
+                      },
+                      icon: const Icon(Icons.close),
+                      label: const Text('إزالة'),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                children: [
+                  ChoiceChip(
+                    label: const Text('دائرة'),
+                    selected: _imgCircle,
+                    onSelected: (_) {
+                      _imgCircle = true;
+                      _changed();
+                    },
+                  ),
+                  ChoiceChip(
+                    label: const Text('مربع'),
+                    selected: !_imgCircle,
+                    onSelected: (_) {
+                      _imgCircle = false;
+                      _changed();
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text('حجم الصورة',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
+              Slider(
+                value: _imgSize.clamp(60, 180).toDouble(),
+                min: 60,
+                max: 180,
+                onChanged: (v) => setState(() => _imgSize = v),
+                onChangeEnd: (_) => _persist(),
+              ),
+            ],
+            sectionTitle('خلفية الشهادة'),
+            BgControls(
+              path: _bgPath,
+              opacity: _bgOpacity,
+              onPick: _pickBg,
+              onRemove: () {
+                _bgPath = null;
+                _changed();
+              },
+              onOpacity: (v) => setState(() => _bgOpacity = v),
+              onOpacityEnd: _persist,
             ),
             sectionTitle('الخانات اللي تحت (التاريخ والتوقيع وغيرها)'),
             FieldsEditor(
@@ -1194,9 +1458,9 @@ class _StampScreenState extends State<StampScreen> {
   Future<void> _pickImage() async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final x = await ImagePicker().pickImage(source: ImageSource.gallery);
-      if (x == null) return;
-      final bytes = await File(x.path).readAsBytes();
+      final path = await pickImagePath();
+      if (path == null) return;
+      final bytes = await File(path).readAsBytes();
       final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
       final w = frame.image.width.toDouble();
@@ -1205,7 +1469,7 @@ class _StampScreenState extends State<StampScreen> {
       codec.dispose();
       if (!mounted) return;
       setState(() {
-        _imagePath = x.path;
+        _imagePath = path;
         _imgW = w;
         _imgH = h;
         _added = false;
