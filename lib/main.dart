@@ -49,6 +49,8 @@ const List<Color> kSwatches = [
   Color(0xFFE65100),
 ];
 
+const String kStampPrefKey = 'stamp_v1';
+
 int _idCounter = 0;
 
 /// خانة واحدة: اسم الخانة + قيمتها
@@ -99,6 +101,56 @@ Future<String?> pickImagePath() async {
 String? existingPath(dynamic p) {
   if (p is String && p.isNotEmpty && File(p).existsSync()) return p;
   return null;
+}
+
+/// تصميم الختم المحفوظ (من قسم الختم)
+class StampStyle {
+  final String top;
+  final String main;
+  final String bottom;
+  final int shape;
+  final Color color;
+  final double border;
+  final double size;
+  final double rotation;
+  final double opacity;
+  final bool tile;
+
+  const StampStyle({
+    this.top = 'معتمد',
+    this.main = 'ختم',
+    this.bottom = '',
+    this.shape = 0,
+    this.color = const Color(0xFFB71C1C),
+    this.border = 4,
+    this.size = 0.35,
+    this.rotation = -0.2,
+    this.opacity = 0.85,
+    this.tile = false,
+  });
+
+  factory StampStyle.fromJson(Map<String, dynamic> j) => StampStyle(
+        top: (j['top'] ?? 'معتمد') as String,
+        main: (j['main'] ?? 'ختم') as String,
+        bottom: (j['bottom'] ?? '') as String,
+        shape: (j['shape'] ?? 0) as int,
+        color: Color((j['color'] as int?) ?? 0xFFB71C1C),
+        border: ((j['border'] ?? 4) as num).toDouble(),
+        size: ((j['size'] ?? 0.35) as num).toDouble(),
+        rotation: ((j['rotation'] ?? -0.2) as num).toDouble(),
+        opacity: ((j['opacity'] ?? 0.85) as num).toDouble(),
+        tile: (j['tile'] ?? false) as bool,
+      );
+}
+
+Future<StampStyle> loadStampStyle() async {
+  final j = await loadConfig(kStampPrefKey);
+  if (j == null) return const StampStyle();
+  try {
+    return StampStyle.fromJson(j);
+  } catch (_) {
+    return const StampStyle();
+  }
 }
 
 Future<bool> confirmDialog(BuildContext context, String text) async {
@@ -282,6 +334,73 @@ class BgControls extends StatelessWidget {
   }
 }
 
+/// أزرار الختم داخل البطاقة / الشهادة
+class StampControls extends StatelessWidget {
+  final bool on;
+  final bool tile;
+  final VoidCallback onAdd;
+  final VoidCallback onRemove;
+  final VoidCallback onReset;
+
+  const StampControls({
+    super.key,
+    required this.on,
+    required this.tile,
+    required this.onAdd,
+    required this.onRemove,
+    required this.onReset,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!on) ...[
+          FilledButton.icon(
+            onPressed: onAdd,
+            icon: const Icon(Icons.verified),
+            label: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('إضافة الختم', style: TextStyle(fontSize: 16)),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'بيضيف الختم اللي صممته في قسم "ختم / علامة مائية".',
+            style: TextStyle(color: Colors.black54),
+          ),
+        ] else ...[
+          Text(
+            tile
+                ? 'الختم متكرر كعلامة مائية على التصميم كله.'
+                : 'اسحب الختم لتحريكه، وبإصبعين كبّره وادوّره.',
+            style: const TextStyle(color: Colors.black54),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton.icon(
+                  onPressed: onRemove,
+                  icon: const Icon(Icons.close),
+                  label: const Text('إزالة الختم'),
+                ),
+              ),
+              Expanded(
+                child: TextButton.icon(
+                  onPressed: onReset,
+                  icon: const Icon(Icons.restart_alt),
+                  label: const Text('إرجاع مكانه وحجمه'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// محرر الخانات: إضافة / حذف / تغيير الاسم والقيمة / ترتيب بالسحب
 class FieldsEditor extends StatelessWidget {
   final List<FieldItem> items;
@@ -435,8 +554,12 @@ class HomeScreen extends StatelessWidget {
                 'صمم بطاقتك بالخانات اللي تختارها', const IdCardScreen()),
             _tile(context, Icons.workspace_premium, 'شهادة تقدير',
                 'عدّل كل شيء واحفظها كصورة', const CertificateScreen()),
-            _tile(context, Icons.verified, 'ختم / علامة مائية',
-                'اختر صورة وضيف عليها ختم بتصميمك', const StampScreen()),
+            _tile(
+                context,
+                Icons.verified,
+                'ختم / علامة مائية',
+                'صمم ختمك مرة واحدة وضيفه على الصور والبطاقة والشهادة',
+                const StampScreen()),
           ],
         ),
       ),
@@ -467,6 +590,14 @@ class _IdCardScreenState extends State<IdCardScreen> {
   String? _bgPath;
   double _bgOpacity = 0.6;
 
+  // الختم
+  StampStyle _stStyle = const StampStyle();
+  bool _stampOn = false;
+  double _stX = 0.8;
+  double _stY = 0.75;
+  double _stSize = 0.35;
+  double _stRot = -0.2;
+
   static List<FieldItem> _defaultFields() => [
         FieldItem(label: 'الاسم'),
         FieldItem(label: 'اسم الأم'),
@@ -480,6 +611,9 @@ class _IdCardScreenState extends State<IdCardScreen> {
   void initState() {
     super.initState();
     _load();
+    loadStampStyle().then((s) {
+      if (mounted) setState(() => _stStyle = s);
+    });
   }
 
   @override
@@ -499,6 +633,11 @@ class _IdCardScreenState extends State<IdCardScreen> {
       _photoPath = existingPath(j['photo']);
       _bgPath = existingPath(j['bg']);
       _bgOpacity = ((j['bgOp'] ?? 0.6) as num).toDouble();
+      _stampOn = (j['stampOn'] ?? false) as bool;
+      _stX = ((j['stX'] ?? 0.8) as num).toDouble();
+      _stY = ((j['stY'] ?? 0.75) as num).toDouble();
+      _stSize = ((j['stSize'] ?? 0.35) as num).toDouble();
+      _stRot = ((j['stRot'] ?? -0.2) as num).toDouble();
       final list = (j['fields'] as List?)
           ?.map((e) => FieldItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
@@ -515,6 +654,11 @@ class _IdCardScreenState extends State<IdCardScreen> {
       'main': _main.toARGB32(),
       'bg': _bgPath,
       'bgOp': _bgOpacity,
+      'stampOn': _stampOn,
+      'stX': _stX,
+      'stY': _stY,
+      'stSize': _stSize,
+      'stRot': _stRot,
       'fields': _fields.map((f) => f.toJson()).toList(),
     });
   }
@@ -540,6 +684,19 @@ class _IdCardScreenState extends State<IdCardScreen> {
     }
   }
 
+  void _resetStampPlace() {
+    _stX = 0.8;
+    _stY = 0.75;
+    _stSize = _stStyle.size;
+    _stRot = _stStyle.rotation;
+  }
+
+  void _addStamp() {
+    _stampOn = true;
+    _resetStampPlace();
+    _changed();
+  }
+
   Future<void> _reset() async {
     final ok = await confirmDialog(
         context, 'هترجع البطاقة للتصميم الأصلي وتتمسح كل تعديلاتك. متأكد؟');
@@ -554,6 +711,8 @@ class _IdCardScreenState extends State<IdCardScreen> {
       _main = kSwatches[0];
       _bgPath = null;
       _bgOpacity = 0.6;
+      _stampOn = false;
+      _resetStampPlace();
     });
   }
 
@@ -689,6 +848,21 @@ class _IdCardScreenState extends State<IdCardScreen> {
                       ),
                     ),
                   ),
+                  if (_stampOn)
+                    StampOverlay(
+                      style: _stStyle,
+                      x: _stX,
+                      y: _stY,
+                      size: _stSize,
+                      rotation: _stRot,
+                      onChange: (x, y, s, r) => setState(() {
+                        _stX = x;
+                        _stY = y;
+                        _stSize = s;
+                        _stRot = r;
+                      }),
+                      onEnd: _persist,
+                    ),
                 ],
               ),
             ),
@@ -776,6 +950,20 @@ class _IdCardScreenState extends State<IdCardScreen> {
               onOpacity: (v) => setState(() => _bgOpacity = v),
               onOpacityEnd: _persist,
             ),
+            sectionTitle('الختم'),
+            StampControls(
+              on: _stampOn,
+              tile: _stStyle.tile,
+              onAdd: _addStamp,
+              onRemove: () {
+                _stampOn = false;
+                _changed();
+              },
+              onReset: () {
+                _resetStampPlace();
+                _changed();
+              },
+            ),
             sectionTitle('خانات البطاقة'),
             FieldsEditor(
               items: _fields,
@@ -837,6 +1025,14 @@ class _CertificateScreenState extends State<CertificateScreen> {
   String? _bgPath;
   double _bgOpacity = 0.5;
 
+  // الختم
+  StampStyle _stStyle = const StampStyle();
+  bool _stampOn = false;
+  double _stX = 0.8;
+  double _stY = 0.75;
+  double _stSize = 0.35;
+  double _stRot = -0.2;
+
   static List<FieldItem> _defaultExtras() {
     final n = DateTime.now();
     return [
@@ -849,6 +1045,9 @@ class _CertificateScreenState extends State<CertificateScreen> {
   void initState() {
     super.initState();
     _load();
+    loadStampStyle().then((s) {
+      if (mounted) setState(() => _stStyle = s);
+    });
   }
 
   @override
@@ -874,6 +1073,11 @@ class _CertificateScreenState extends State<CertificateScreen> {
       _imgSize = ((j['imgSize'] ?? 100) as num).toDouble();
       _bgPath = existingPath(j['bg']);
       _bgOpacity = ((j['bgOp'] ?? 0.5) as num).toDouble();
+      _stampOn = (j['stampOn'] ?? false) as bool;
+      _stX = ((j['stX'] ?? 0.8) as num).toDouble();
+      _stY = ((j['stY'] ?? 0.75) as num).toDouble();
+      _stSize = ((j['stSize'] ?? 0.35) as num).toDouble();
+      _stRot = ((j['stRot'] ?? -0.2) as num).toDouble();
       final list = (j['extras'] as List?)
           ?.map((e) => FieldItem.fromJson(Map<String, dynamic>.from(e)))
           .toList();
@@ -894,6 +1098,11 @@ class _CertificateScreenState extends State<CertificateScreen> {
       'imgSize': _imgSize,
       'bg': _bgPath,
       'bgOp': _bgOpacity,
+      'stampOn': _stampOn,
+      'stX': _stX,
+      'stY': _stY,
+      'stSize': _stSize,
+      'stRot': _stRot,
       'extras': _extras.map((f) => f.toJson()).toList(),
     });
   }
@@ -919,6 +1128,19 @@ class _CertificateScreenState extends State<CertificateScreen> {
     }
   }
 
+  void _resetStampPlace() {
+    _stX = 0.8;
+    _stY = 0.75;
+    _stSize = _stStyle.size;
+    _stRot = _stStyle.rotation;
+  }
+
+  void _addStamp() {
+    _stampOn = true;
+    _resetStampPlace();
+    _changed();
+  }
+
   Future<void> _reset() async {
     final ok = await confirmDialog(
         context, 'هترجع الشهادة للتصميم الأصلي وتتمسح كل تعديلاتك. متأكد؟');
@@ -937,6 +1159,8 @@ class _CertificateScreenState extends State<CertificateScreen> {
       _imgSize = 100;
       _bgPath = null;
       _bgOpacity = 0.5;
+      _stampOn = false;
+      _resetStampPlace();
     });
   }
 
@@ -1100,6 +1324,21 @@ class _CertificateScreenState extends State<CertificateScreen> {
                   ),
                 ),
               ),
+              if (_stampOn)
+                StampOverlay(
+                  style: _stStyle,
+                  x: _stX,
+                  y: _stY,
+                  size: _stSize,
+                  rotation: _stRot,
+                  onChange: (x, y, s, r) => setState(() {
+                    _stX = x;
+                    _stY = y;
+                    _stSize = s;
+                    _stRot = r;
+                  }),
+                  onEnd: _persist,
+                ),
             ],
           ),
         ),
@@ -1222,6 +1461,20 @@ class _CertificateScreenState extends State<CertificateScreen> {
               },
               onOpacity: (v) => setState(() => _bgOpacity = v),
               onOpacityEnd: _persist,
+            ),
+            sectionTitle('الختم'),
+            StampControls(
+              on: _stampOn,
+              tile: _stStyle.tile,
+              onAdd: _addStamp,
+              onRemove: () {
+                _stampOn = false;
+                _changed();
+              },
+              onReset: () {
+                _resetStampPlace();
+                _changed();
+              },
             ),
             sectionTitle('الخانات اللي تحت (التاريخ والتوقيع وغيرها)'),
             FieldsEditor(
@@ -1369,6 +1622,135 @@ class StampView extends StatelessWidget {
   }
 }
 
+/// طبقة الختم فوق البطاقة / الشهادة (تتحرك بالسحب وتتكبّر وتدور بإصبعين)
+class StampOverlay extends StatefulWidget {
+  final StampStyle style;
+  final double x;
+  final double y;
+  final double size;
+  final double rotation;
+  final void Function(double x, double y, double size, double rotation)
+      onChange;
+  final VoidCallback onEnd;
+
+  const StampOverlay({
+    super.key,
+    required this.style,
+    required this.x,
+    required this.y,
+    required this.size,
+    required this.rotation,
+    required this.onChange,
+    required this.onEnd,
+  });
+
+  @override
+  State<StampOverlay> createState() => _StampOverlayState();
+}
+
+class _StampOverlayState extends State<StampOverlay> {
+  final _boxKey = GlobalKey();
+  Offset _grab = Offset.zero;
+  double _startSize = 0.35;
+  double _startRot = 0;
+
+  Offset? _local(Offset global) {
+    final ro = _boxKey.currentContext?.findRenderObject();
+    if (ro is! RenderBox) return null;
+    return ro.globalToLocal(global);
+  }
+
+  Widget _stamp(double base) {
+    final s = widget.style;
+    return Opacity(
+      opacity: s.opacity,
+      child: Transform.rotate(
+        angle: widget.rotation,
+        child: StampView(
+          base: base,
+          shape: s.shape,
+          color: s.color,
+          border: s.border,
+          top: s.top,
+          main: s.main,
+          bottom: s.bottom,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.style;
+    return Positioned.fill(
+      child: LayoutBuilder(builder: (context, c) {
+        final w = c.maxWidth;
+        final h = c.maxHeight;
+        final base = w * widget.size;
+        final box = stampBox(base, s.shape);
+
+        if (s.tile) {
+          final stepX = box.width * 1.5;
+          final stepY = box.height * 1.8;
+          final items = <Widget>[];
+          int j = 0;
+          for (double y = -box.height * 0.5;
+              y < h + box.height;
+              y += stepY, j++) {
+            final shift = j.isOdd ? stepX / 2 : 0.0;
+            for (double x = -stepX + shift; x < w + stepX; x += stepX) {
+              items.add(Positioned(left: x, top: y, child: _stamp(base)));
+            }
+          }
+          return IgnorePointer(
+            child: Stack(clipBehavior: Clip.hardEdge, children: items),
+          );
+        }
+
+        return Stack(
+          key: _boxKey,
+          clipBehavior: Clip.hardEdge,
+          children: [
+            Positioned(
+              left: widget.x * w - box.width / 2,
+              top: widget.y * h - box.height / 2,
+              child: GestureDetector(
+                onScaleStart: (d) {
+                  final p = _local(d.focalPoint);
+                  if (p != null) {
+                    _grab = p - Offset(widget.x * w, widget.y * h);
+                  }
+                  _startSize = widget.size;
+                  _startRot = widget.rotation;
+                },
+                onScaleUpdate: (d) {
+                  final p = _local(d.focalPoint);
+                  if (p == null) return;
+                  final center = p - _grab;
+                  double sz = widget.size;
+                  double rot = widget.rotation;
+                  if (d.pointerCount >= 2) {
+                    sz = (_startSize * d.scale).clamp(0.1, 0.9).toDouble();
+                    rot = _startRot + d.rotation;
+                  }
+                  widget.onChange(
+                    (center.dx / w).clamp(0.0, 1.0).toDouble(),
+                    (center.dy / h).clamp(0.0, 1.0).toDouble(),
+                    sz,
+                    rot,
+                  );
+                },
+                onScaleEnd: (_) => widget.onEnd(),
+                child: _stamp(base),
+              ),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // قسم الختم / العلامة المائية
 // ---------------------------------------------------------------------------
@@ -1380,8 +1762,6 @@ class StampScreen extends StatefulWidget {
 }
 
 class _StampScreenState extends State<StampScreen> {
-  static const _prefKey = 'stamp_v1';
-
   final _key = GlobalKey();
 
   String? _imagePath;
@@ -1419,7 +1799,7 @@ class _StampScreenState extends State<StampScreen> {
   }
 
   Future<void> _load() async {
-    final j = await loadConfig(_prefKey);
+    final j = await loadConfig(kStampPrefKey);
     if (j == null || !mounted) return;
     setState(() {
       _top.text = (j['top'] ?? _top.text) as String;
@@ -1436,7 +1816,7 @@ class _StampScreenState extends State<StampScreen> {
   }
 
   void _persist() {
-    saveConfig(_prefKey, {
+    saveConfig(kStampPrefKey, {
       'top': _top.text,
       'main': _main.text,
       'bottom': _bottom.text,
@@ -1484,7 +1864,7 @@ class _StampScreenState extends State<StampScreen> {
     final ok = await confirmDialog(
         context, 'هترجع الختم للتصميم الأصلي وتتمسح تعديلاتك عليه. متأكد؟');
     if (!ok) return;
-    await clearConfig(_prefKey);
+    await clearConfig(kStampPrefKey);
     setState(() {
       _top.text = 'معتمد';
       _main.text = 'ختم';
@@ -1692,6 +2072,11 @@ class _StampScreenState extends State<StampScreen> {
                     ? 'الختم متكرر على كامل الصورة كعلامة مائية.'
                     : 'اسحب الختم بإصبعك لتحريكه، وبإصبعين تكبّره وتدوّره.',
                 style: const TextStyle(color: Colors.black54),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'تصميم الختم بيتحفظ تلقائي، وتقدر تضيفه على البطاقة والشهادة بزرار "إضافة الختم".',
+                style: TextStyle(color: Colors.black54),
               ),
               sectionTitle('نص الختم'),
               buildField(_top, 'السطر العلوي (اختياري)',
